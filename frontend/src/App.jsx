@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react'
 import './App.css'
 
+const API = 'https://student-management-rest-api-production-508b1983.up.railway.app/api/students'
+
 function App() {
   const [name, setName] = useState('')
   const [register, setRegister] = useState('')
@@ -9,21 +11,44 @@ function App() {
   const [department, setDepartment] = useState('')
   const [search, setSearch] = useState('')
   const [editingId, setEditingId] = useState(null)
+  const [students, setStudents] = useState([])
+  const [loading, setLoading] = useState(true)
 
-  const [students, setStudents] = useState(() => {
+  const fetchStudents = async () => {
     try {
-      const saved = localStorage.getItem('students')
-      return saved ? JSON.parse(saved) : []
-    } catch {
-      return []
+      const response = await fetch(API)
+      if (!response.ok) throw new Error('Failed to load students')
+
+      const data = await response.json()
+
+      setStudents(data.map(student => ({
+        id: student.id,
+        name: student.name,
+        register: student.register_number,
+        email: student.email,
+        department: student.department
+      })))
+    } catch (error) {
+      alert('Unable to load students. Please check backend.')
+      console.error(error)
+    } finally {
+      setLoading(false)
     }
-  })
+  }
 
   useEffect(() => {
-    localStorage.setItem('students', JSON.stringify(students))
-  }, [students])
+    fetchStudents()
+  }, [])
 
-  const handleSubmit = (e) => {
+  const clearForm = () => {
+    setName('')
+    setRegister('')
+    setEmail('')
+    setDepartment('')
+    setEditingId(null)
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault()
 
     if (!name.trim() || !register.trim() ||
@@ -32,37 +57,37 @@ function App() {
       return
     }
 
-    if (editingId !== null) {
-      setStudents(prev =>
-        prev.map(student =>
-          student.id === editingId
-            ? { ...student, name, register, email, department }
-            : student
-        )
-      )
-      alert('Student updated successfully!')
-    } else {
-      const newStudent = {
-        id: Date.now(),
-        name,
-        register,
-        email,
-        department
-      }
-
-      setStudents(prev => [...prev, newStudent])
-      alert('Student added successfully!')
+    const studentData = {
+      name,
+      register_number: register,
+      email,
+      department
     }
 
-    clearForm()
-  }
+    try {
+      const response = await fetch(
+        editingId !== null ? `${API}/${editingId}` : API,
+        {
+          method: editingId !== null ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(studentData)
+        }
+      )
 
-  const clearForm = () => {
-    setName('')
-    setRegister('')
-    setEmail('')
-    setDepartment('')
-    setEditingId(null)
+      if (!response.ok) {
+        throw new Error(await response.text())
+      }
+
+      alert(editingId !== null
+        ? 'Student updated successfully!'
+        : 'Student added successfully!')
+
+      clearForm()
+      await fetchStudents()
+    } catch (error) {
+      alert('Operation failed: ' + error.message)
+      console.error(error)
+    }
   }
 
   const editStudent = (student) => {
@@ -74,9 +99,25 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const deleteStudent = (id) => {
-    if (window.confirm('Are you sure you want to delete this student?')) {
-      setStudents(prev => prev.filter(student => student.id !== id))
+  const deleteStudent = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this student?')) {
+      return
+    }
+
+    try {
+      const response = await fetch(`${API}/${id}`, {
+        method: 'DELETE'
+      })
+
+      if (!response.ok) {
+        throw new Error(await response.text())
+      }
+
+      alert('Student deleted successfully!')
+      await fetchStudents()
+    } catch (error) {
+      alert('Delete failed: ' + error.message)
+      console.error(error)
     }
   }
 
@@ -147,7 +188,9 @@ function App() {
             onChange={e => setSearch(e.target.value)}
           />
 
-          {filteredStudents.length === 0 ? (
+          {loading ? (
+            <p>Loading students...</p>
+          ) : filteredStudents.length === 0 ? (
             <p>No students found.</p>
           ) : (
             filteredStudents.map(student => (
